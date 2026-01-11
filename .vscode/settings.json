@@ -1,0 +1,26 @@
+{
+  "css.lint.unknownAtRules": "ignore",
+  "scss.lint.unknownAtRules": "ignore",
+  "less.lint.unknownAtRules": "ignore",
+  "css.customData": [".vscode/css-custom-data.json"],
+  "cSpell.words": [
+    "Supabase",
+    "ILIKE",
+    "shadcn",
+    "oklch",
+    "tailwindcss",
+    "Gemini",
+    "plpgsql",
+    "trgm"
+  ],
+  "cSpell.languageSettings": [
+    {
+      "languageId": "markdown",
+      "dictionaries": ["custom-words"]
+    },
+    {
+      "languageId": "sql",
+      "dictionaries": ["custom-words"]
+    }
+  ]
+}
