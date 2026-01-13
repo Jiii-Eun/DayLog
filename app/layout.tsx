@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "AI 할 일 관리 서비스",
-    template: "%s | AI 할 일 관리 서비스",
+    default: "DayLog",
+    template: "%s | DayLog",
   },
   description: "AI가 도와주는 똑똑한 할 일 관리 서비스",
   keywords: [
@@ -45,13 +45,13 @@ export const metadata: Metadata = {
     type: "website",
     locale: "ko_KR",
     url: "/",
-    title: "AI 할 일 관리 서비스",
+    title: "DayLog",
     description: "AI가 도와주는 똑똑한 할 일 관리 서비스",
-    siteName: "AI 할 일 관리 서비스",
+    siteName: "DayLog",
   },
   twitter: {
     card: "summary_large_image",
-    title: "AI 할 일 관리 서비스",
+    title: "DayLog",
     description: "AI가 도와주는 똑똑한 할 일 관리 서비스",
     creator: "@DayLog",
   },
