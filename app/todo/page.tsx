@@ -2,7 +2,23 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Sparkles, Search, LogOut, User, SortAsc, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  Sparkles,
+  Search,
+  LogOut,
+  User,
+  SortAsc,
+  Plus,
+  Loader2,
+  TrendingUp,
+  Lightbulb,
+  AlertTriangle,
+  Target,
+  CheckCircle2,
+  Calendar,
+  BarChart3,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,15 +36,35 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Card } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TodoForm, TodoList } from "@/components/todo";
 import type { Todo, Priority, Category } from "@/components/todo/types";
+import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 /**
  * 메인 할 일 관리 페이지 컴포넌트입니다.
@@ -37,8 +73,17 @@ import type { Todo, Priority, Category } from "@/components/todo/types";
  * @returns {JSX.Element} 메인 할 일 관리 페이지 UI
  */
 const TodoPage = () => {
-  // Mock 데이터 (함수형 초기값으로 렌더링 중 Date 호출 방지)
-  const [todos, setTodos] = React.useState<Todo[]>(() => {
+  const router = useRouter();
+
+  // 인증 상태 관리
+  const [isAuthenticated, setIsAuthenticated] = React.useState<boolean | null>(
+    null
+  );
+  const [userEmail, setUserEmail] = React.useState<string | null>(null);
+  const [isLoginRequiredOpen, setIsLoginRequiredOpen] = React.useState(false);
+
+  // 샘플 데이터 (비로그인 시 표시용)
+  const getSampleTodos = React.useCallback((): Todo[] => {
     const now = Date.now();
     return [
       {
@@ -75,7 +120,95 @@ const TodoPage = () => {
         completed: true,
       },
     ];
-  });
+  }, []);
+
+  // 할 일 데이터 (로그인 시 실제 데이터, 비로그인 시 빈 배열)
+  const [todos, setTodos] = React.useState<Todo[]>([]);
+
+  /**
+   * 할 일 목록 조회
+   */
+  /**
+   * 할 일 목록 조회
+   */
+  const fetchTodos = React.useCallback(async () => {
+    try {
+      const supabase = createClient();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.user?.id) {
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("todos")
+        .select("*")
+        .eq("user_id", session.user.id)
+        .order("created_date", { ascending: false });
+
+      if (error) {
+        console.error("할 일 조회 에러:", error);
+        toast.error("할 일 목록을 불러오는 데 실패했습니다.");
+        return;
+      }
+
+      setTodos((data || []) as Todo[]);
+    } catch (err) {
+      console.error("할 일 조회 예외 발생:", err);
+      toast.error("할 일 목록을 불러오는 중 오류가 발생했습니다.");
+    }
+  }, []);
+
+  /**
+   * 인증 상태 확인 및 할 일 조회
+   */
+  React.useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        const authenticated = !!session;
+        setIsAuthenticated(authenticated);
+
+        // 사용자 이메일 설정
+        if (session?.user?.email) {
+          setUserEmail(session.user.email);
+        } else {
+          setUserEmail(null);
+        }
+
+        // 비로그인 시 샘플 데이터 표시
+        if (!authenticated) {
+          setTodos(getSampleTodos());
+        } else {
+          // 로그인 시 실제 데이터 로드
+          const { data, error } = await supabase
+            .from("todos")
+            .select("*")
+            .eq("user_id", session.user.id)
+            .order("created_date", { ascending: false });
+
+          if (error) {
+            console.error("할 일 조회 에러:", error);
+            setTodos([]);
+          } else {
+            setTodos((data || []) as Todo[]);
+          }
+        }
+      } catch (error) {
+        console.error("인증 상태 확인 에러:", error);
+        setIsAuthenticated(false);
+        setTodos(getSampleTodos());
+      }
+    };
+
+    checkAuth();
+  }, [getSampleTodos]);
 
   // 검색, 필터, 정렬 상태
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -91,6 +224,29 @@ const TodoPage = () => {
   >("created_date");
   const [editingTodo, setEditingTodo] = React.useState<Todo | null>(null);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
+  const [isFormLoading, setIsFormLoading] = React.useState(false);
+  const [deleteTodoId, setDeleteTodoId] = React.useState<string | null>(null);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
+
+  // AI 요약 상태
+  const [analysisData, setAnalysisData] = React.useState<{
+    summary: string;
+    urgentTasks: string[];
+    insights: string[];
+    recommendations: string[];
+  } | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = React.useState(false);
+  const [analysisPeriod, setAnalysisPeriod] = React.useState<"today" | "week">(
+    "today"
+  );
+  const [analysisError, setAnalysisError] = React.useState<string | null>(null);
+
+  // 완료율 계산 (분석 결과에서 추출)
+  const completionRate = React.useMemo(() => {
+    if (!analysisData) return 0;
+    const match = analysisData.summary.match(/(\d+(?:\.\d+)?)%/);
+    return match ? parseFloat(match[1]) : 0;
+  }, [analysisData]);
 
   /**
    * 검색어 Debounce 처리 (300ms)
@@ -109,14 +265,10 @@ const TodoPage = () => {
   const filteredAndSortedTodos = React.useMemo(() => {
     let filtered = [...todos];
 
-    // 검색 필터
+    // 검색 필터 (제목만 검색)
     if (debouncedSearch) {
-      filtered = filtered.filter(
-        (todo) =>
-          todo.title.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-          todo.description
-            ?.toLowerCase()
-            .includes(debouncedSearch.toLowerCase())
+      filtered = filtered.filter((todo) =>
+        todo.title.toLowerCase().includes(debouncedSearch.toLowerCase())
       );
     }
 
@@ -203,20 +355,53 @@ const TodoPage = () => {
     priority?: Priority;
     category?: Category[];
   }) => {
-    // TODO: Supabase에 할 일 추가
-    const newTodo: Todo = {
-      id: Date.now().toString(),
-      user_id: "user-1",
-      title: data.title,
-      description: data.description || null,
-      created_date: new Date().toISOString(),
-      due_date: data.due_date || null,
-      priority: data.priority || null,
-      category: data.category || null,
-      completed: false,
-    };
-    setTodos([...todos, newTodo]);
+    if (!isAuthenticated) {
+      setIsFormOpen(false);
+      return;
+    }
+
+    // 모달을 먼저 닫고 로딩 상태 활성화
     setIsFormOpen(false);
+    setIsFormLoading(true);
+
+    try {
+      const supabase = createClient();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.user?.id) {
+        toast.error("로그인이 필요합니다.");
+        setIsFormLoading(false);
+        return;
+      }
+
+      const { error } = await supabase.from("todos").insert({
+        user_id: session.user.id,
+        title: data.title,
+        description: data.description || null,
+        due_date: data.due_date || null,
+        priority: data.priority || null,
+        category: data.category || [],
+        completed: false,
+      });
+
+      if (error) {
+        console.error("할 일 추가 에러:", error);
+        toast.error("할 일 추가에 실패했습니다.");
+        setIsFormLoading(false);
+        return;
+      }
+
+      toast.success("할 일이 추가되었습니다.");
+      // 목록 다시 로드
+      await fetchTodos();
+    } catch (err) {
+      console.error("할 일 추가 예외 발생:", err);
+      toast.error("할 일 추가 중 오류가 발생했습니다.");
+    } finally {
+      setIsFormLoading(false);
+    }
   };
 
   /**
@@ -229,39 +414,115 @@ const TodoPage = () => {
     priority?: Priority;
     category?: Category[];
   }) => {
-    if (!editingTodo) return;
+    if (!editingTodo || !isAuthenticated) {
+      setIsFormOpen(false);
+      return;
+    }
 
-    // TODO: Supabase에 할 일 수정
-    setTodos(
-      todos.map((todo) =>
-        todo.id === editingTodo.id
-          ? {
-              ...todo,
-              ...data,
-            }
-          : todo
-      )
-    );
+    // 모달을 먼저 닫고 로딩 상태 활성화
     setEditingTodo(null);
     setIsFormOpen(false);
+    setIsFormLoading(true);
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("todos")
+        .update({
+          title: data.title,
+          description: data.description || null,
+          due_date: data.due_date || null,
+          priority: data.priority || null,
+          category: data.category || [],
+        })
+        .eq("id", editingTodo.id);
+
+      if (error) {
+        console.error("할 일 수정 에러:", error);
+        toast.error("할 일 수정에 실패했습니다.");
+        setIsFormLoading(false);
+        return;
+      }
+
+      toast.success("할 일이 수정되었습니다.");
+      // 목록 다시 로드
+      await fetchTodos();
+    } catch (err) {
+      console.error("할 일 수정 예외 발생:", err);
+      toast.error("할 일 수정 중 오류가 발생했습니다.");
+    } finally {
+      setIsFormLoading(false);
+    }
+  };
+
+  /**
+   * 할 일 삭제 확인 핸들러
+   */
+  const handleDeleteClick = (id: string) => {
+    setDeleteTodoId(id);
+    setIsDeleteDialogOpen(true);
   };
 
   /**
    * 할 일 삭제 핸들러
    */
-  const handleDeleteTodo = async (id: string) => {
-    // TODO: Supabase에서 할 일 삭제
-    setTodos(todos.filter((todo) => todo.id !== id));
+  const handleDeleteTodo = async () => {
+    if (!deleteTodoId || !isAuthenticated) {
+      setIsDeleteDialogOpen(false);
+      return;
+    }
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("todos")
+        .delete()
+        .eq("id", deleteTodoId);
+
+      if (error) {
+        console.error("할 일 삭제 에러:", error);
+        toast.error("할 일 삭제에 실패했습니다.");
+        setIsDeleteDialogOpen(false);
+        return;
+      }
+
+      toast.success("할 일이 삭제되었습니다.");
+      setIsDeleteDialogOpen(false);
+      setDeleteTodoId(null);
+      // 목록 다시 로드
+      await fetchTodos();
+    } catch (err) {
+      console.error("할 일 삭제 예외 발생:", err);
+      toast.error("할 일 삭제 중 오류가 발생했습니다.");
+      setIsDeleteDialogOpen(false);
+    }
   };
 
   /**
    * 완료 상태 토글 핸들러
    */
   const handleToggleComplete = async (id: string, completed: boolean) => {
-    // TODO: Supabase에서 완료 상태 업데이트
-    setTodos(
-      todos.map((todo) => (todo.id === id ? { ...todo, completed } : todo))
-    );
+    if (!isAuthenticated) return;
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("todos")
+        .update({ completed })
+        .eq("id", id);
+
+      if (error) {
+        console.error("할 일 완료 상태 업데이트 에러:", error);
+        toast.error("상태 변경에 실패했습니다.");
+        return;
+      }
+
+      // 목록 다시 로드
+      await fetchTodos();
+    } catch (err) {
+      console.error("할 일 완료 상태 업데이트 예외 발생:", err);
+      toast.error("상태 변경 중 오류가 발생했습니다.");
+    }
   };
 
   /**
@@ -280,6 +541,84 @@ const TodoPage = () => {
     setIsFormOpen(false);
   };
 
+  /**
+   * AI 요약 생성 핸들러
+   */
+  const handleAnalyze = async (period: "today" | "week") => {
+    if (!isAuthenticated) {
+      toast.error("로그인이 필요합니다.");
+      return;
+    }
+
+    setIsAnalyzing(true);
+    setAnalysisPeriod(period);
+    setAnalysisError(null);
+
+    try {
+      const response = await fetch("/api/todos/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ period }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "할 일을 분석하는 중 오류가 발생했습니다."
+        );
+      }
+
+      if (!result.success || !result.data) {
+        throw new Error("응답 데이터가 올바르지 않습니다.");
+      }
+
+      setAnalysisData(result.data);
+      setAnalysisError(null);
+      toast.success("AI 요약이 생성되었습니다!");
+    } catch (error) {
+      console.error("AI 분석 오류:", error);
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "할 일을 분석하는 중 오류가 발생했습니다.";
+      setAnalysisError(errorMessage);
+      toast.error(errorMessage);
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  /**
+   * 로그아웃 핸들러
+   */
+  const handleLogout = async () => {
+    try {
+      const supabase = createClient();
+      const { error: signOutError } = await supabase.auth.signOut();
+
+      if (signOutError) {
+        console.error("Supabase 로그아웃 에러:", signOutError);
+        toast.error("로그아웃 중 오류가 발생했습니다. 다시 시도해주세요.");
+        return;
+      }
+
+      // 로그아웃 성공 시 토스트 메시지 표시
+      toast.success("로그아웃되었습니다");
+
+      // 화면 재렌더링을 위해 페이지 새로고침
+      router.refresh();
+      window.location.reload();
+    } catch (err) {
+      console.error("로그아웃 예외 발생:", err);
+      toast.error(
+        "로그아웃 중 예상치 못한 오류가 발생했습니다. 다시 시도해주세요."
+      );
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background">
       {/* 헤더 */}
@@ -293,36 +632,44 @@ const TodoPage = () => {
           </Link>
 
           <div className="flex items-center gap-4">
-            {/* 사용자 정보 */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="cursor-pointer">
-                  <User className="size-5" />
+            {isAuthenticated ? (
+              /* 로그인 상태: 사용자 정보 드롭다운 */
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="cursor-pointer"
+                  >
+                    <User className="size-5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-40">
+                  <div className="px-2 py-1.5 text-sm text-muted-foreground wrap-break-word whitespace-normal">
+                    {userEmail ? userEmail.split("@")[0] : "사용자"}
+                  </div>
+                  <DropdownMenuSeparator />
+                  <Button
+                    variant="ghost"
+                    className="w-full justify-start cursor-pointer"
+                    onClick={handleLogout}
+                  >
+                    <LogOut className="mr-2 size-4" />
+                    로그아웃
+                  </Button>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              /* 비로그인 상태: 로그인/회원가입 버튼 */
+              <div className="flex items-center gap-3">
+                <Button variant="ghost" asChild>
+                  <Link href="/login">로그인</Link>
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40">
-                <div className="px-2 py-1.5 text-sm text-muted-foreground wrap-break-word whitespace-normal">
-                  {(() => {
-                    const email =
-                      "useruseruseruseruseruseruseruseruseruseruseruseruseruser@example.com";
-                    const [username] = email.split("@");
-                    return username;
-                  })()}
-                </div>
-                <DropdownMenuSeparator />
-                <Button
-                  variant="ghost"
-                  className="w-full justify-start cursor-pointer"
-                  onClick={() => {
-                    // TODO: 로그아웃 로직
-                    console.log("로그아웃");
-                  }}
-                >
-                  <LogOut className="mr-2 size-4" />
-                  로그아웃
+                <Button asChild>
+                  <Link href="/signup">회원가입</Link>
                 </Button>
-              </DropdownMenuContent>
-            </DropdownMenu>
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -405,6 +752,431 @@ const TodoPage = () => {
             </div>
           </Card>
 
+          {/* AI 요약 및 분석 섹션 */}
+          {isAuthenticated && (
+            <Card className="p-6">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-xl font-bold flex items-center gap-2">
+                  <Sparkles className="size-5 text-ai-primary" />
+                  AI 요약 및 분석
+                </h2>
+              </div>
+              <Tabs defaultValue="today" className="w-full">
+                <TabsList className="mb-4">
+                  <TabsTrigger value="today">오늘의 요약</TabsTrigger>
+                  <TabsTrigger value="week">이번 주 요약</TabsTrigger>
+                </TabsList>
+                <TabsContent value="today" className="space-y-4">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <p className="text-sm text-muted-foreground">
+                      오늘 등록된 할 일을 분석합니다.
+                    </p>
+                    <Button
+                      onClick={() => handleAnalyze("today")}
+                      disabled={isAnalyzing}
+                      variant="outline"
+                      size="sm"
+                      className="bg-white dark:bg-card"
+                    >
+                      {isAnalyzing && analysisPeriod === "today" ? (
+                        <>
+                          <Loader2 className="mr-2 size-4 animate-spin" />
+                          분석 중...
+                        </>
+                      ) : (
+                        <>
+                          <TrendingUp className="mr-2 size-4" />
+                          AI 요약 보기
+                        </>
+                      )}
+                    </Button>
+                  </div>
+
+                  {/* 로딩 상태 */}
+                  {isAnalyzing && analysisPeriod === "today" && (
+                    <div className="flex flex-col items-center justify-center py-12 space-y-4">
+                      <Loader2 className="size-8 animate-spin text-ai-primary" />
+                      <p className="text-sm text-muted-foreground">
+                        할 일을 분석하고 있습니다...
+                      </p>
+                    </div>
+                  )}
+
+                  {/* 오류 상태 */}
+                  {analysisError && analysisPeriod === "today" && (
+                    <Card className="border-destructive/50 bg-destructive/10">
+                      <CardContent className="pt-6">
+                        <div className="flex flex-col items-center justify-center space-y-4">
+                          <AlertTriangle className="size-8 text-destructive" />
+                          <div className="text-center space-y-2">
+                            <p className="text-sm font-medium text-destructive">
+                              분석 중 오류가 발생했습니다
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {analysisError}
+                            </p>
+                          </div>
+                          <Button
+                            onClick={() => handleAnalyze("today")}
+                            variant="outline"
+                            size="sm"
+                            className="bg-white dark:bg-card"
+                          >
+                            재시도
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {/* 분석 결과 */}
+                  {analysisData &&
+                    analysisPeriod === "today" &&
+                    !isAnalyzing && (
+                      <div className="space-y-6">
+                        {/* 완료율 카드 */}
+                        <Card>
+                          <CardHeader>
+                            <CardTitle className="text-lg flex items-center gap-2">
+                              <CheckCircle2 className="size-5 text-ai-primary" />
+                              오늘의 완료율
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="space-y-4">
+                            <div className="flex items-baseline gap-2">
+                              <span className="text-4xl font-bold text-ai-primary">
+                                {completionRate.toFixed(1)}
+                              </span>
+                              <span className="text-lg text-muted-foreground">
+                                %
+                              </span>
+                            </div>
+                            <Progress value={completionRate} className="h-3" />
+                            <p className="text-sm text-muted-foreground">
+                              {analysisData.summary}
+                            </p>
+                          </CardContent>
+                        </Card>
+
+                        {/* 남은 할 일 목록 */}
+                        {analysisData.urgentTasks.length > 0 && (
+                          <Card className="border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/20">
+                            <CardHeader>
+                              <CardTitle className="text-lg flex items-center gap-2">
+                                <AlertTriangle className="size-5 text-orange-600 dark:text-orange-400" />
+                                집중해야 할 작업
+                              </CardTitle>
+                              <CardDescription>
+                                오늘 반드시 처리해야 할 긴급한 할 일입니다
+                              </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                              <ul className="space-y-2">
+                                {analysisData.urgentTasks.map((task, idx) => (
+                                  <li
+                                    key={idx}
+                                    className="flex items-start gap-2 text-sm"
+                                  >
+                                    <span className="text-orange-600 dark:text-orange-400 mt-0.5">
+                                      ⚠️
+                                    </span>
+                                    <span className="flex-1">{task}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </CardContent>
+                          </Card>
+                        )}
+
+                        {/* 인사이트 카드 */}
+                        {analysisData.insights.length > 0 && (
+                          <div className="space-y-3">
+                            <h3 className="font-semibold text-lg flex items-center gap-2">
+                              <Lightbulb className="size-5 text-ai-primary" />
+                              인사이트
+                            </h3>
+                            <div className="grid gap-3 md:grid-cols-2">
+                              {analysisData.insights.map((insight, idx) => {
+                                // 인사이트 타입에 따라 아이콘 결정
+                                let emoji = "💡";
+                                if (
+                                  insight.includes("주의") ||
+                                  insight.includes("연기") ||
+                                  insight.includes("지연")
+                                ) {
+                                  emoji = "⚠️";
+                                } else if (
+                                  insight.includes("목표") ||
+                                  insight.includes("계획") ||
+                                  insight.includes("추천")
+                                ) {
+                                  emoji = "🎯";
+                                }
+
+                                return (
+                                  <Card key={idx} className="bg-card">
+                                    <CardContent className="pt-4">
+                                      <div className="flex items-start gap-3">
+                                        <span className="text-xl">{emoji}</span>
+                                        <p className="text-sm flex-1 leading-relaxed">
+                                          {insight}
+                                        </p>
+                                      </div>
+                                    </CardContent>
+                                  </Card>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 추천 사항 */}
+                        {analysisData.recommendations.length > 0 && (
+                          <Card className="border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20">
+                            <CardHeader>
+                              <CardTitle className="text-lg flex items-center gap-2">
+                                <Target className="size-5 text-blue-600 dark:text-blue-400" />
+                                실행 가능한 추천
+                              </CardTitle>
+                              <CardDescription>
+                                지금 바로 적용할 수 있는 구체적인 팁입니다
+                              </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                              <ul className="space-y-3">
+                                {analysisData.recommendations.map(
+                                  (rec, idx) => (
+                                    <li
+                                      key={idx}
+                                      className="flex items-start gap-3 text-sm"
+                                    >
+                                      <span className="shrink-0 mt-0.5 text-blue-600 dark:text-blue-400 font-semibold">
+                                        {idx + 1}.
+                                      </span>
+                                      <span className="flex-1 leading-relaxed">
+                                        {rec}
+                                      </span>
+                                    </li>
+                                  )
+                                )}
+                              </ul>
+                            </CardContent>
+                          </Card>
+                        )}
+                      </div>
+                    )}
+                </TabsContent>
+                <TabsContent value="week" className="space-y-4">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <p className="text-sm text-muted-foreground">
+                      이번 주 등록된 할 일을 분석합니다.
+                    </p>
+                    <Button
+                      onClick={() => handleAnalyze("week")}
+                      disabled={isAnalyzing}
+                      variant="outline"
+                      size="sm"
+                      className="bg-white dark:bg-card"
+                    >
+                      {isAnalyzing && analysisPeriod === "week" ? (
+                        <>
+                          <Loader2 className="mr-2 size-4 animate-spin" />
+                          분석 중...
+                        </>
+                      ) : (
+                        <>
+                          <TrendingUp className="mr-2 size-4" />
+                          AI 요약 보기
+                        </>
+                      )}
+                    </Button>
+                  </div>
+
+                  {/* 로딩 상태 */}
+                  {isAnalyzing && analysisPeriod === "week" && (
+                    <div className="flex flex-col items-center justify-center py-12 space-y-4">
+                      <Loader2 className="size-8 animate-spin text-ai-primary" />
+                      <p className="text-sm text-muted-foreground">
+                        주간 패턴을 분석하고 있습니다...
+                      </p>
+                    </div>
+                  )}
+
+                  {/* 오류 상태 */}
+                  {analysisError && analysisPeriod === "week" && (
+                    <Card className="border-destructive/50 bg-destructive/10">
+                      <CardContent className="pt-6">
+                        <div className="flex flex-col items-center justify-center space-y-4">
+                          <AlertTriangle className="size-8 text-destructive" />
+                          <div className="text-center space-y-2">
+                            <p className="text-sm font-medium text-destructive">
+                              분석 중 오류가 발생했습니다
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {analysisError}
+                            </p>
+                          </div>
+                          <Button
+                            onClick={() => handleAnalyze("week")}
+                            variant="outline"
+                            size="sm"
+                            className="bg-white dark:bg-card"
+                          >
+                            재시도
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {/* 분석 결과 */}
+                  {analysisData &&
+                    analysisPeriod === "week" &&
+                    !isAnalyzing && (
+                      <div className="space-y-6">
+                        {/* 주간 완료율 카드 */}
+                        <Card>
+                          <CardHeader>
+                            <CardTitle className="text-lg flex items-center gap-2">
+                              <BarChart3 className="size-5 text-ai-primary" />
+                              이번 주 완료율
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="space-y-4">
+                            <div className="flex items-baseline gap-2">
+                              <span className="text-4xl font-bold text-ai-primary">
+                                {completionRate.toFixed(1)}
+                              </span>
+                              <span className="text-lg text-muted-foreground">
+                                %
+                              </span>
+                            </div>
+                            <Progress value={completionRate} className="h-3" />
+                            <p className="text-sm text-muted-foreground">
+                              {analysisData.summary}
+                            </p>
+                          </CardContent>
+                        </Card>
+
+                        {/* 긴급한 할 일 */}
+                        {analysisData.urgentTasks.length > 0 && (
+                          <Card className="border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/20">
+                            <CardHeader>
+                              <CardTitle className="text-lg flex items-center gap-2">
+                                <AlertTriangle className="size-5 text-orange-600 dark:text-orange-400" />
+                                이번 주 긴급한 할 일
+                              </CardTitle>
+                              <CardDescription>
+                                높은 우선순위로 처리해야 할 작업들입니다
+                              </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                              <ul className="space-y-2">
+                                {analysisData.urgentTasks.map((task, idx) => (
+                                  <li
+                                    key={idx}
+                                    className="flex items-start gap-2 text-sm"
+                                  >
+                                    <span className="text-orange-600 dark:text-orange-400 mt-0.5">
+                                      ⚠️
+                                    </span>
+                                    <span className="flex-1">{task}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </CardContent>
+                          </Card>
+                        )}
+
+                        {/* 인사이트 카드 */}
+                        {analysisData.insights.length > 0 && (
+                          <div className="space-y-3">
+                            <h3 className="font-semibold text-lg flex items-center gap-2">
+                              <Lightbulb className="size-5 text-ai-primary" />
+                              주간 인사이트
+                            </h3>
+                            <div className="grid gap-3 md:grid-cols-2">
+                              {analysisData.insights.map((insight, idx) => {
+                                // 인사이트 타입에 따라 이모지 결정
+                                let emoji = "💡";
+                                if (
+                                  insight.includes("주의") ||
+                                  insight.includes("연기") ||
+                                  insight.includes("지연")
+                                ) {
+                                  emoji = "⚠️";
+                                } else if (
+                                  insight.includes("목표") ||
+                                  insight.includes("계획") ||
+                                  insight.includes("추천")
+                                ) {
+                                  emoji = "🎯";
+                                } else if (
+                                  insight.includes("생산") ||
+                                  insight.includes("완료") ||
+                                  insight.includes("패턴")
+                                ) {
+                                  emoji = "📊";
+                                }
+
+                                return (
+                                  <Card key={idx} className="bg-card">
+                                    <CardContent className="pt-4">
+                                      <div className="flex items-start gap-3">
+                                        <span className="text-xl">{emoji}</span>
+                                        <p className="text-sm flex-1 leading-relaxed">
+                                          {insight}
+                                        </p>
+                                      </div>
+                                    </CardContent>
+                                  </Card>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 다음 주 계획 제안 */}
+                        {analysisData.recommendations.length > 0 && (
+                          <Card className="border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20">
+                            <CardHeader>
+                              <CardTitle className="text-lg flex items-center gap-2">
+                                <Calendar className="size-5 text-blue-600 dark:text-blue-400" />
+                                다음 주 계획 제안
+                              </CardTitle>
+                              <CardDescription>
+                                이번 주 패턴을 바탕으로 한 실행 가능한
+                                추천입니다
+                              </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                              <ul className="space-y-3">
+                                {analysisData.recommendations.map(
+                                  (rec, idx) => (
+                                    <li
+                                      key={idx}
+                                      className="flex items-start gap-3 text-sm"
+                                    >
+                                      <span className="shrink-0 mt-0.5 text-blue-600 dark:text-blue-400 font-semibold">
+                                        {idx + 1}.
+                                      </span>
+                                      <span className="flex-1 leading-relaxed">
+                                        {rec}
+                                      </span>
+                                    </li>
+                                  )
+                                )}
+                              </ul>
+                            </CardContent>
+                          </Card>
+                        )}
+                      </div>
+                    )}
+                </TabsContent>
+              </Tabs>
+            </Card>
+          )}
+
           {/* 할 일 목록 */}
           <div>
             <div className="mb-4 flex items-center justify-between">
@@ -414,8 +1186,14 @@ const TodoPage = () => {
               <div className="flex justify-end">
                 <Button
                   onClick={() => {
-                    setEditingTodo(null);
-                    setIsFormOpen(true);
+                    if (!isAuthenticated) {
+                      // 비로그인 시 로그인 필요 모달 표시
+                      setIsLoginRequiredOpen(true);
+                    } else {
+                      // 로그인 시 모달 열기
+                      setEditingTodo(null);
+                      setIsFormOpen(true);
+                    }
                   }}
                   className="cursor-pointer"
                 >
@@ -456,7 +1234,7 @@ const TodoPage = () => {
               todos={filteredAndSortedTodos}
               onToggleComplete={handleToggleComplete}
               onEdit={handleStartEdit}
-              onDelete={handleDeleteTodo}
+              onDelete={handleDeleteClick}
             />
           </div>
         </main>
@@ -483,9 +1261,58 @@ const TodoPage = () => {
               }
               onSubmit={editingTodo ? handleEditTodo : handleAddTodo}
               onCancel={handleCancelForm}
+              isLoading={isFormLoading}
             />
           </DialogContent>
         </Dialog>
+
+        {/* 로그인 필요 모달 */}
+        <AlertDialog
+          open={isLoginRequiredOpen}
+          onOpenChange={setIsLoginRequiredOpen}
+        >
+          <AlertDialogContent className="min-w-[300px]">
+            <AlertDialogHeader>
+              <AlertDialogTitle>로그인 필요</AlertDialogTitle>
+              <AlertDialogDescription>
+                로그인 후 이용가능합니다.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>확인</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  setIsLoginRequiredOpen(false);
+                  router.push("/login");
+                }}
+              >
+                로그인하러가기
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* 삭제 확인 모달 */}
+        <AlertDialog
+          open={isDeleteDialogOpen}
+          onOpenChange={setIsDeleteDialogOpen}
+        >
+          <AlertDialogContent className="min-w-[260px]">
+            <AlertDialogHeader>
+              <AlertDialogTitle>할 일 삭제</AlertDialogTitle>
+              <AlertDialogDescription>삭제하시겠습니까?</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>확인</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleDeleteTodo}
+                className="bg-destructive text-white hover:bg-destructive/90"
+              >
+                삭제
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </div>
   );

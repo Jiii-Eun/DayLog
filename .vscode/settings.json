@@ -11,7 +11,10 @@
     "tailwindcss",
     "Gemini",
     "plpgsql",
-    "trgm"
+    "trgm",
+    "daum",
+    "kakao",
+    "signups"
   ],
   "cSpell.languageSettings": [
     {

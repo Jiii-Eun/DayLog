@@ -18,6 +18,14 @@ const Toaster = ({ ...props }: ToasterProps) => {
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
       position="bottom-center"
+      toastOptions={{
+        style: {
+          width: "auto",
+          minWidth: "fit-content",
+          textAlign: "center",
+        },
+        className: "text-center",
+      }}
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,

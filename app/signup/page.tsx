@@ -35,6 +35,29 @@ const SignupPage = () => {
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(false);
+
+  /**
+   * 로그인 상태 확인 및 리다이렉트
+   */
+  React.useEffect(() => {
+    const checkAuthAndRedirect = async () => {
+      try {
+        const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        // 로그인 상태면 /todo로 리다이렉트
+        if (session) {
+          router.push("/todo");
+        }
+      } catch (error) {
+        console.error("인증 상태 확인 에러:", error);
+      }
+    };
+
+    checkAuthAndRedirect();
+  }, [router]);
   const [fieldErrors, setFieldErrors] = React.useState<{
     email?: string;
     password?: string;

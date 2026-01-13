@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Sparkles,
   CheckCircle2,
@@ -9,9 +10,8 @@ import {
   Shield,
   TrendingUp,
   ArrowRight,
-  Copy,
 } from "lucide-react";
-import { toast } from "sonner";
+import { createClient } from "@/lib/supabase/client";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +29,30 @@ import {
  * @returns {JSX.Element} 랜딩 페이지 UI
  */
 const LandingPage = () => {
+  const router = useRouter();
+
+  /**
+   * 인증 상태 확인 및 리다이렉트
+   */
+  React.useEffect(() => {
+    const checkAuthAndRedirect = async () => {
+      try {
+        const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        // 로그인 상태면 /todo로 리다이렉트
+        if (session) {
+          router.push("/todo");
+        }
+      } catch (error) {
+        console.error("인증 상태 확인 에러:", error);
+      }
+    };
+
+    checkAuthAndRedirect();
+  }, [router]);
   /**
    * 핵심 가치 데이터
    */
@@ -82,7 +106,7 @@ const LandingPage = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen flex flex-col bg-background">
       {/* 헤더 */}
       <header className="border-b bg-card">
         <div className="container mx-auto flex h-16 items-center justify-between px-4">
@@ -104,8 +128,8 @@ const LandingPage = () => {
       </header>
 
       {/* 히어로 섹션 */}
-      <section className="container mx-auto px-4 py-20 text-center">
-        <div className="mx-auto max-w-3xl space-y-6">
+      <section className="container mx-auto px-4 py-20 flex-1 flex items-center justify-center text-center">
+        <div className="space-y-6">
           <div className="flex items-center justify-center gap-3">
             <div className="flex items-center justify-center size-16 rounded-2xl bg-ai-primary text-white">
               <Sparkles className="size-8" />
@@ -114,10 +138,10 @@ const LandingPage = () => {
               DayLog
             </h1>
           </div>
-          <p className="mx-auto max-w-2xl text-xl text-muted-foreground md:text-2xl">
+          <p className="mx-auto text-xl text-muted-foreground md:text-2xl">
             AI 기반 할 일 관리로 더 스마트하게 업무를 정리하세요
           </p>
-          <p className="mx-auto max-w-2xl text-lg text-muted-foreground">
+          <p className="mx-auto text-lg max-w-2xl text-muted-foreground break-keep">
             기본적인 할 일 관리 기능과 더불어 AI를 활용한 자동 생성·요약·분석
             기능을 제공하여 사용자의 업무 정리와 우선순위 판단을 돕습니다.
           </p>
@@ -136,7 +160,7 @@ const LandingPage = () => {
       </section>
 
       {/* 핵심 가치 섹션 */}
-      <section className="border-y bg-muted/30 py-16">
+      <section className="border-y bg-muted/30 py-16 flex-1 flex items-center justify-center text-center">
         <div className="container mx-auto px-4">
           <h2 className="mb-12 text-center text-3xl font-bold">핵심 가치</h2>
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
@@ -161,44 +185,42 @@ const LandingPage = () => {
       </section>
 
       {/* 주요 기능 섹션 */}
-      <section className="container mx-auto px-4 py-20">
-        <div className="mx-auto max-w-4xl space-y-16">
-          <div className="text-center">
-            <h2 className="mb-4 text-3xl font-bold">주요 기능</h2>
-            <p className="text-lg text-muted-foreground">
-              AI 기반 할 일 관리의 강력한 기능들을 만나보세요
-            </p>
-          </div>
+      <section className="container mx-auto px-4 py-20 flex-1 flex items-center flex-col justify-center text-center">
+        <div className="text-center mb-12">
+          <h2 className="mb-4 text-3xl font-bold">주요 기능</h2>
+          <p className="text-lg text-muted-foreground">
+            AI 기반 할 일 관리의 강력한 기능들을 만나보세요
+          </p>
+        </div>
 
-          <div className="grid gap-6 md:grid-cols-2">
-            {features.map((feature, index) => (
-              <Card
-                key={index}
-                className="group transition-all hover:shadow-lg hover:border-ai-primary/20"
-              >
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-ai-primary/10 text-ai-primary transition-colors group-hover:bg-ai-primary/20">
-                      <CheckCircle2 className="size-6" />
-                    </div>
-                    <CardTitle className="text-xl font-semibold">
-                      {feature.title}
-                    </CardTitle>
+        <div className="grid gap-6 md:grid-cols-2">
+          {features.map((feature, index) => (
+            <Card
+              key={index}
+              className="group transition-all hover:shadow-lg hover:border-ai-primary/20"
+            >
+              <CardHeader>
+                <div className="flex items-center gap-3">
+                  <div className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-ai-primary/10 text-ai-primary transition-colors group-hover:bg-ai-primary/20">
+                    <CheckCircle2 className="size-6" />
                   </div>
-                </CardHeader>
-                <CardContent>
-                  <CardDescription className="text-base leading-relaxed text-muted-foreground">
-                    {feature.description}
-                  </CardDescription>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+                  <CardTitle className="text-xl font-semibold">
+                    {feature.title}
+                  </CardTitle>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <CardDescription className="text-base leading-relaxed text-muted-foreground">
+                  {feature.description}
+                </CardDescription>
+              </CardContent>
+            </Card>
+          ))}
         </div>
       </section>
 
       {/* CTA 섹션 */}
-      <section className="border-t bg-ai-bg-soft py-20">
+      <section className="border-t bg-ai-bg-soft py-20 flex-1 flex items-center justify-center text-center">
         <div className="container mx-auto px-4 text-center">
           <div className="mx-auto max-w-2xl space-y-6">
             <h2 className="text-3xl font-bold">지금 시작하세요</h2>
@@ -230,18 +252,13 @@ const LandingPage = () => {
             </div>
             <div className="flex gap-4">
               <button
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(window.location.href);
-                    toast.success("링크가 클립보드에 복사되었습니다.");
-                  } catch {
-                    toast.error("링크 복사에 실패했습니다.");
-                  }
+                onClick={() => {
+                  router.push("/todo");
                 }}
                 className="flex items-center gap-2 hover:text-foreground cursor-pointer transition-colors"
               >
-                <Copy className="size-4" />
-                링크 복사하기
+                <Sparkles className="size-4" />
+                샘플 보러가기
               </button>
             </div>
           </div>

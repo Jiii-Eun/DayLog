@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { format } from "date-fns";
-import { CalendarIcon, X } from "lucide-react";
+import { CalendarIcon, X, Sparkles, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,10 +18,12 @@ import {
 import {
   Field,
   FieldContent,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import type { TodoFormData, Priority, Category } from "./types";
 
 /**
@@ -76,6 +78,201 @@ const TodoForm = ({
     )
   );
   const [customCategoryInput, setCustomCategoryInput] = React.useState("");
+  const [aiInputText, setAiInputText] = React.useState("");
+  const [isAiLoading, setIsAiLoading] = React.useState(false);
+  const [aiInputError, setAiInputError] = React.useState<string | null>(null);
+  const [touchedAiInput, setTouchedAiInput] = React.useState(false);
+
+  /**
+   * AI 입력 검증 함수
+   */
+  const validateAiInput = (text: string): string | null => {
+    // 빈 문자열 체크
+    if (!text || text.trim().length === 0) {
+      return "입력 텍스트가 필요합니다.";
+    }
+
+    // 최소 길이 제한 (2자)
+    if (text.trim().length < 2) {
+      return "입력은 최소 2자 이상이어야 합니다.";
+    }
+
+    // 최대 길이 제한 (500자)
+    if (text.length > 500) {
+      return "입력은 최대 500자까지 가능합니다.";
+    }
+
+    // 이모지 체크
+    const emojiRegex = /[\u{1F300}-\u{1F9FF}]/gu;
+    const emojiCount = (text.match(emojiRegex) || []).length;
+    if (emojiCount > 10) {
+      return "이모지가 너무 많습니다. 텍스트를 중심으로 입력해주세요.";
+    }
+
+    // 의미없는 입력 감지 (예: asdf1234, test, 12345 등)
+    const trimmedText = text.trim();
+    // 무작위 문자/숫자 패턴 체크
+    const randomPattern = /^[a-z0-9]{3,}$/i;
+    // 의미있는 키워드가 있는지 체크 (동사, 명사, 날짜/시간 표현 등)
+    const meaningfulKeywords = [
+      "할",
+      "하기",
+      "하기로",
+      "해야",
+      "해야할",
+      "해야 하는",
+      "회의",
+      "보고서",
+      "프로젝트",
+      "업무",
+      "작업",
+      "일",
+      "오늘",
+      "내일",
+      "모레",
+      "다음",
+      "주",
+      "월",
+      "화",
+      "수",
+      "목",
+      "금",
+      "토",
+      "일",
+      "시",
+      "분",
+      "오전",
+      "오후",
+      "아침",
+      "점심",
+      "저녁",
+      "밤",
+      "중요",
+      "긴급",
+      "빨리",
+      "꼭",
+      "반드시",
+    ];
+
+    const hasMeaningfulKeyword = meaningfulKeywords.some((keyword) =>
+      trimmedText.includes(keyword)
+    );
+
+    // 무작위 패턴이면서 의미있는 키워드가 없는 경우
+    if (
+      randomPattern.test(trimmedText) &&
+      !hasMeaningfulKeyword &&
+      trimmedText.length < 20
+    ) {
+      return "잘못된 입력입니다.";
+    }
+
+    return null;
+  };
+
+  /**
+   * AI 입력 필드 blur 핸들러
+   */
+  const handleAiInputBlur = () => {
+    setTouchedAiInput(true);
+    if (aiInputText) {
+      const error = validateAiInput(aiInputText);
+      setAiInputError(error);
+    } else {
+      setAiInputError(null);
+    }
+  };
+
+  /**
+   * AI 기반 할 일 생성 핸들러
+   */
+  const handleAiGenerate = async () => {
+    // 검증
+    const validationError = validateAiInput(aiInputText);
+    if (validationError) {
+      setTouchedAiInput(true);
+      setAiInputError(validationError);
+      return;
+    }
+
+    setIsAiLoading(true);
+    setAiInputError(null);
+
+    try {
+      const response = await fetch("/api/todos/parse", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text: aiInputText.trim() }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        // 서버 오류 메시지를 필드 오류로 표시
+        const errorMessage =
+          result.error || "할 일을 생성하는 중 오류가 발생했습니다.";
+        setTouchedAiInput(true);
+        setAiInputError(errorMessage);
+        setIsAiLoading(false);
+        return;
+      }
+
+      if (!result.success || !result.data) {
+        throw new Error("응답 데이터가 올바르지 않습니다.");
+      }
+
+      const parsedData = result.data;
+
+      // 날짜와 시간을 datetime-local 형식으로 변환
+      let dueDateValue = "";
+      if (parsedData.due_date && parsedData.due_time) {
+        const dateTime = `${parsedData.due_date}T${parsedData.due_time}`;
+        try {
+          const date = new Date(dateTime);
+          if (!isNaN(date.getTime())) {
+            dueDateValue = format(date, "yyyy-MM-dd'T'HH:mm");
+          }
+        } catch {
+          // 날짜 파싱 실패 시 무시
+        }
+      }
+
+      // 폼 데이터 업데이트
+      const updatedCategories: Category[] = [];
+      if (parsedData.category) {
+        // 카테고리가 기본 카테고리 목록에 있는지 확인
+        if (defaultCategoryList.includes(parsedData.category as Category)) {
+          updatedCategories.push(parsedData.category as Category);
+        } else {
+          // 커스텀 카테고리로 추가
+          setCustomCategories([parsedData.category]);
+        }
+      }
+
+      setFormData({
+        title: parsedData.title || "",
+        description: parsedData.description || "",
+        due_date: dueDateValue || undefined,
+        priority: parsedData.priority || undefined,
+        category: updatedCategories.length > 0 ? updatedCategories : undefined,
+      });
+
+      setSelectedCategories(updatedCategories);
+      setAiInputText(""); // 입력 필드 초기화
+      toast.success("AI가 할 일을 생성했습니다!");
+    } catch (error) {
+      console.error("AI 할 일 생성 오류:", error);
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "할 일을 생성하는 중 오류가 발생했습니다.";
+      toast.error(errorMessage);
+    } finally {
+      setIsAiLoading(false);
+    }
+  };
 
   /**
    * defaultValues 변경 시 폼 데이터 업데이트
@@ -224,6 +421,79 @@ const TodoForm = ({
   return (
     <form onSubmit={handleSubmit} className={cn("space-y-6", className)}>
       <FieldGroup>
+        {/* AI 기반 할 일 생성 */}
+        <Field
+          orientation="vertical"
+          data-invalid={aiInputError ? "true" : "false"}
+        >
+          <FieldLabel>
+            AI로 할 일 생성{" "}
+            <span className="text-xs text-muted-foreground">(선택사항)</span>
+          </FieldLabel>
+          <FieldContent>
+            <div className="space-y-2">
+              <div className="flex gap-2">
+                <Input
+                  value={aiInputText}
+                  onChange={(e) => {
+                    setAiInputText(e.target.value);
+                    // 사용자가 입력하면 오류 초기화
+                    if (aiInputError) {
+                      setAiInputError(null);
+                    }
+                  }}
+                  onBlur={handleAiInputBlur}
+                  placeholder="예: 내일 오후 3시까지 중요한 팀 회의 준비하기"
+                  disabled={isLoading || isAiLoading}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleAiGenerate();
+                    }
+                  }}
+                  className="flex-1"
+                  aria-label="AI 할 일 생성 입력"
+                  aria-invalid={aiInputError ? "true" : "false"}
+                />
+                <Button
+                  type="button"
+                  onClick={handleAiGenerate}
+                  disabled={
+                    isLoading ||
+                    isAiLoading ||
+                    !aiInputText.trim() ||
+                    !!aiInputError
+                  }
+                  className="bg-ai-primary text-white hover:bg-ai-primary/90"
+                >
+                  {isAiLoading ? (
+                    <>
+                      <Loader2 className="mr-2 size-4 animate-spin" />
+                      생성 중...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="mr-2 size-4" />
+                      생성
+                    </>
+                  )}
+                </Button>
+              </div>
+              {touchedAiInput && aiInputError && (
+                <FieldError className="text-xs text-destructive mt-1">
+                  {aiInputError}
+                </FieldError>
+              )}
+              {!aiInputError && (
+                <p className="text-xs text-muted-foreground">
+                  자연어로 할 일을 입력하면 자동으로 제목, 날짜, 시간, 우선순위,
+                  카테고리를 추출합니다.
+                </p>
+              )}
+            </div>
+          </FieldContent>
+        </Field>
+
         {/* 제목 필드 */}
         <Field orientation="vertical">
           <FieldLabel>
@@ -235,7 +505,7 @@ const TodoForm = ({
               onChange={(e) => handleChange("title", e.target.value)}
               placeholder="할 일 제목을 입력하세요"
               required
-              disabled={isLoading}
+              disabled={isLoading || isAiLoading}
               aria-label="할 일 제목"
             />
           </FieldContent>
@@ -254,7 +524,7 @@ const TodoForm = ({
               }}
               placeholder="할 일에 대한 자세한 내용을 입력하세요 (선택사항)"
               rows={4}
-              disabled={isLoading}
+              disabled={isLoading || isAiLoading}
               aria-label="할 일 내용"
               maxLength={500}
               className="resize-none"
@@ -276,11 +546,27 @@ const TodoForm = ({
                 onChange={(e) =>
                   handleChange("due_date", e.target.value || undefined)
                 }
-                disabled={isLoading}
+                disabled={isLoading || isAiLoading}
                 className="pr-10"
                 aria-label="마감일"
+                id="due-date-input"
               />
-              <CalendarIcon className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+              <button
+                type="button"
+                onClick={() => {
+                  const input = document.getElementById(
+                    "due-date-input"
+                  ) as HTMLInputElement | null;
+                  if (input && !isLoading && !isAiLoading && input.showPicker) {
+                    input.showPicker();
+                  }
+                }}
+                disabled={isLoading || isAiLoading}
+                className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
+                aria-label="달력 열기"
+              >
+                <CalendarIcon className="size-4 text-muted-foreground" />
+              </button>
             </div>
           </FieldContent>
         </Field>
@@ -297,7 +583,7 @@ const TodoForm = ({
                   value ? (value as Priority) : undefined
                 )
               }
-              disabled={isLoading}
+              disabled={isLoading || isAiLoading}
             >
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="우선순위를 선택하세요 (선택사항)" />
@@ -325,12 +611,12 @@ const TodoForm = ({
                       key={category}
                       type="button"
                       onClick={() => toggleCategory(category)}
-                      disabled={isLoading}
+                      disabled={isLoading || isAiLoading}
                       className={cn(
                         "inline-flex items-center justify-center rounded-md border px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer",
                         selectedCategories.includes(category)
                           ? "bg-ai-primary text-white border-ai-primary"
-                          : "bg-transparent text-foreground border-border hover:bg-accent hover:text-white"
+                          : "bg-white dark:bg-card text-foreground border-border hover:bg-accent hover:text-white"
                       )}
                     >
                       {category}
@@ -343,7 +629,7 @@ const TodoForm = ({
                 <div className="flex gap-2">
                   <Input
                     type="text"
-                    placeholder="커스텀 카테고리 입력"
+                    placeholder="추가 카테고리 입력"
                     value={customCategoryInput}
                     onChange={(e) => {
                       if (e.target.value.length <= 30) {
@@ -356,7 +642,7 @@ const TodoForm = ({
                         handleAddCustomCategory();
                       }
                     }}
-                    disabled={isLoading}
+                    disabled={isLoading || isAiLoading}
                     className="flex-1"
                     maxLength={30}
                   />
@@ -364,8 +650,10 @@ const TodoForm = ({
                     type="button"
                     variant="outline"
                     onClick={handleAddCustomCategory}
-                    disabled={isLoading || !customCategoryInput.trim()}
-                    className="bg-white dark:bg-card text-foreground"
+                    disabled={
+                      isLoading || isAiLoading || !customCategoryInput.trim()
+                    }
+                    className="bg-white dark:bg-card"
                   >
                     추가
                   </Button>
@@ -387,7 +675,7 @@ const TodoForm = ({
                         <button
                           type="button"
                           onClick={() => handleRemoveCustomCategory(category)}
-                          disabled={isLoading}
+                          disabled={isLoading || isAiLoading}
                           className="ml-1 shrink-0 rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
                           aria-label={`${category} 삭제`}
                         >
@@ -410,13 +698,16 @@ const TodoForm = ({
             type="button"
             variant="outline"
             onClick={onCancel}
-            disabled={isLoading}
+            disabled={isLoading || isAiLoading}
             className="bg-white dark:bg-card"
           >
             취소
           </Button>
         )}
-        <Button type="submit" disabled={isLoading || !formData.title.trim()}>
+        <Button
+          type="submit"
+          disabled={isLoading || isAiLoading || !formData.title.trim()}
+        >
           {isLoading ? "처리 중..." : defaultValues ? "수정" : "추가"}
         </Button>
       </div>

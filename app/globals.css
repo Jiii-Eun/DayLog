@@ -264,4 +264,38 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* 스크롤바 스타일 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--primary) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--primary);
+    border-radius: 4px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--primary-hover);
+  }
+}
+
+/* 토스트 메시지 중앙 정렬 */
+[data-sonner-toast] {
+  text-align: center;
+  justify-content: center;
+}
+
+[data-sonner-toast] > div {
+  text-align: center;
 }
