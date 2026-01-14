@@ -243,6 +243,47 @@ const TodoPage = () => {
     "today"
   );
   const [analysisError, setAnalysisError] = React.useState<string | null>(null);
+  const [selectedTab, setSelectedTab] = React.useState<"today" | "week">(
+    "today"
+  );
+
+  // 예제 분석 데이터 생성 함수
+  const getSampleAnalysisData = React.useCallback(
+    (period: "today" | "week") => {
+      if (period === "today") {
+        return {
+          summary: "총 3개의 할 일 중 1개 완료(33.3%)",
+          urgentTasks: ["프로젝트 기획서 작성"],
+          insights: [
+            "오늘 오후 시간대에 할 일이 집중되어 있습니다.",
+            "1개의 긴급 작업이 내일 마감입니다.",
+            "완료율이 33.3%로 개선의 여지가 있습니다.",
+          ],
+          recommendations: [
+            "긴급한 업무부터 우선 처리하세요.",
+            "오후 일정을 조정하는 것을 고려해 보세요.",
+            "완료된 작업을 바탕으로 남은 작업에 집중하세요.",
+          ],
+        };
+      } else {
+        return {
+          summary: "이번 주 총 3개의 할 일 중 1개 완료(33.3%)",
+          urgentTasks: ["프로젝트 기획서 작성"],
+          insights: [
+            "이번 주 업무와 개인 일정이 균형있게 분포되어 있습니다.",
+            "학습 관련 할 일의 완료율이 높습니다.",
+            "주간 완료율이 33.3%로 꾸준한 개선이 필요합니다.",
+          ],
+          recommendations: [
+            "다음 주에는 업무와 개인 일정의 우선순위를 명확히 하세요.",
+            "완료율을 높이기 위해 작은 목표부터 달성하세요.",
+            "주간 리뷰를 통해 패턴을 분석하고 개선하세요.",
+          ],
+        };
+      }
+    },
+    []
+  );
 
   // 완료율 계산 (분석 결과에서 추출)
   const completionRate = React.useMemo(() => {
@@ -250,6 +291,16 @@ const TodoPage = () => {
     const match = analysisData.summary.match(/(\d+(?:\.\d+)?)%/);
     return match ? parseFloat(match[1]) : 0;
   }, [analysisData]);
+
+  /**
+   * 비로그인 시 초기 예제 데이터 표시
+   */
+  React.useEffect(() => {
+    if (!isAuthenticated && selectedTab === "today") {
+      setAnalysisData(getSampleAnalysisData("today"));
+      setAnalysisPeriod("today");
+    }
+  }, [isAuthenticated, selectedTab, getSampleAnalysisData]);
 
   /**
    * 검색어 Debounce 처리 (300ms)
@@ -638,7 +689,7 @@ const TodoPage = () => {
             <Button
               variant="ghost"
               size="icon"
-              className="h-6 w-6 text-yellow-900 dark:text-yellow-200 hover:bg-yellow-100 dark:hover:bg-yellow-900/30"
+              className="h-6 w-6 text-yellow-900 dark:text-yellow-200 hover:bg-transparent hover:text-yellow-900 dark:hover:text-yellow-200"
               onClick={() => setIsSampleBannerVisible(false)}
             >
               <X className="size-4" />
@@ -783,24 +834,36 @@ const TodoPage = () => {
           </Card>
 
           {/* AI 요약 및 분석 섹션 */}
-          {isAuthenticated && (
-            <Card className="p-6">
-              <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-xl font-bold flex items-center gap-2">
-                  <Sparkles className="size-5 text-ai-primary" />
-                  AI 요약 및 분석
-                </h2>
-              </div>
-              <Tabs defaultValue="today" className="w-full">
-                <TabsList className="mb-4">
-                  <TabsTrigger value="today">오늘의 요약</TabsTrigger>
-                  <TabsTrigger value="week">이번 주 요약</TabsTrigger>
-                </TabsList>
-                <TabsContent value="today" className="space-y-4">
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                    <p className="text-sm text-muted-foreground">
-                      오늘 등록된 할 일을 분석합니다.
-                    </p>
+          <Card className="p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-xl font-bold flex items-center gap-2">
+                <Sparkles className="size-5 text-ai-primary" />
+                AI 요약 및 분석
+              </h2>
+            </div>
+            <Tabs
+              defaultValue="today"
+              className="w-full"
+              onValueChange={(value) => {
+                const period = value as "today" | "week";
+                setSelectedTab(period);
+                if (!isAuthenticated) {
+                  // 비로그인 시 예제 데이터 표시
+                  setAnalysisData(getSampleAnalysisData(period));
+                  setAnalysisPeriod(period);
+                }
+              }}
+            >
+              <TabsList className="mb-4">
+                <TabsTrigger value="today">오늘의 요약</TabsTrigger>
+                <TabsTrigger value="week">이번 주 요약</TabsTrigger>
+              </TabsList>
+              <TabsContent value="today" className="space-y-4">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <p className="text-sm text-muted-foreground">
+                    오늘 등록된 할 일을 분석합니다.
+                  </p>
+                  {isAuthenticated && (
                     <Button
                       onClick={() => handleAnalyze("today")}
                       disabled={isAnalyzing}
@@ -820,187 +883,192 @@ const TodoPage = () => {
                         </>
                       )}
                     </Button>
-                  </div>
-
-                  {/* 로딩 상태 */}
-                  {isAnalyzing && analysisPeriod === "today" && (
-                    <div className="flex flex-col items-center justify-center py-12 space-y-4">
-                      <Loader2 className="size-8 animate-spin text-ai-primary" />
-                      <p className="text-sm text-muted-foreground">
-                        할 일을 분석하고 있습니다...
-                      </p>
-                    </div>
                   )}
+                </div>
 
-                  {/* 오류 상태 */}
-                  {analysisError && analysisPeriod === "today" && (
-                    <Card className="border-destructive/50 bg-destructive/10">
-                      <CardContent className="pt-6">
-                        <div className="flex flex-col items-center justify-center space-y-4">
-                          <AlertTriangle className="size-8 text-destructive" />
-                          <div className="text-center space-y-2">
-                            <p className="text-sm font-medium text-destructive">
-                              분석 중 오류가 발생했습니다
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {analysisError}
-                            </p>
-                          </div>
-                          <Button
-                            onClick={() => handleAnalyze("today")}
-                            variant="outline"
-                            size="sm"
-                            className="bg-white dark:bg-card"
-                          >
-                            재시도
-                          </Button>
+                {/* 로딩 상태 */}
+                {isAnalyzing && analysisPeriod === "today" && (
+                  <div className="flex flex-col items-center justify-center py-12 space-y-4">
+                    <Loader2 className="size-8 animate-spin text-ai-primary" />
+                    <p className="text-sm text-muted-foreground">
+                      할 일을 분석하고 있습니다...
+                    </p>
+                  </div>
+                )}
+
+                {/* 오류 상태 */}
+                {analysisError && analysisPeriod === "today" && (
+                  <Card className="border-destructive/50 bg-destructive/10">
+                    <CardContent className="pt-6">
+                      <div className="flex flex-col items-center justify-center space-y-4">
+                        <AlertTriangle className="size-8 text-destructive" />
+                        <div className="text-center space-y-2">
+                          <p className="text-sm font-medium text-destructive">
+                            분석 중 오류가 발생했습니다
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {analysisError}
+                          </p>
                         </div>
+                        <Button
+                          onClick={() => handleAnalyze("today")}
+                          variant="outline"
+                          size="sm"
+                          className="bg-white dark:bg-card"
+                        >
+                          재시도
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* 분석 결과 */}
+                {((isAuthenticated &&
+                  analysisData &&
+                  analysisPeriod === "today" &&
+                  !isAnalyzing) ||
+                  (!isAuthenticated &&
+                    selectedTab === "today" &&
+                    analysisData &&
+                    analysisPeriod === "today")) && (
+                  <div className="space-y-6">
+                    {/* 완료율 카드 */}
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="text-lg flex items-center gap-2">
+                          <CheckCircle2 className="size-5 text-ai-primary" />
+                          오늘의 완료율
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-4xl font-bold text-ai-primary">
+                            {completionRate.toFixed(1)}
+                          </span>
+                          <span className="text-lg text-muted-foreground">
+                            %
+                          </span>
+                        </div>
+                        <Progress value={completionRate} className="h-3" />
+                        <p className="text-sm text-muted-foreground">
+                          {analysisData.summary}
+                        </p>
                       </CardContent>
                     </Card>
-                  )}
 
-                  {/* 분석 결과 */}
-                  {analysisData &&
-                    analysisPeriod === "today" &&
-                    !isAnalyzing && (
-                      <div className="space-y-6">
-                        {/* 완료율 카드 */}
-                        <Card>
-                          <CardHeader>
-                            <CardTitle className="text-lg flex items-center gap-2">
-                              <CheckCircle2 className="size-5 text-ai-primary" />
-                              오늘의 완료율
-                            </CardTitle>
-                          </CardHeader>
-                          <CardContent className="space-y-4">
-                            <div className="flex items-baseline gap-2">
-                              <span className="text-4xl font-bold text-ai-primary">
-                                {completionRate.toFixed(1)}
-                              </span>
-                              <span className="text-lg text-muted-foreground">
-                                %
-                              </span>
-                            </div>
-                            <Progress value={completionRate} className="h-3" />
-                            <p className="text-sm text-muted-foreground">
-                              {analysisData.summary}
-                            </p>
-                          </CardContent>
-                        </Card>
+                    {/* 남은 할 일 목록 */}
+                    {analysisData.urgentTasks.length > 0 && (
+                      <Card className="border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/20">
+                        <CardHeader>
+                          <CardTitle className="text-lg flex items-center gap-2">
+                            <AlertTriangle className="size-5 text-orange-600 dark:text-orange-400" />
+                            집중해야 할 작업
+                          </CardTitle>
+                          <CardDescription>
+                            오늘 반드시 처리해야 할 긴급한 할 일입니다
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <ul className="space-y-2">
+                            {analysisData.urgentTasks.map((task, idx) => (
+                              <li
+                                key={idx}
+                                className="flex items-start gap-2 text-sm"
+                              >
+                                <span className="text-orange-600 dark:text-orange-400 mt-0.5">
+                                  ⚠️
+                                </span>
+                                <span className="flex-1">{task}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </CardContent>
+                      </Card>
+                    )}
 
-                        {/* 남은 할 일 목록 */}
-                        {analysisData.urgentTasks.length > 0 && (
-                          <Card className="border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/20">
-                            <CardHeader>
-                              <CardTitle className="text-lg flex items-center gap-2">
-                                <AlertTriangle className="size-5 text-orange-600 dark:text-orange-400" />
-                                집중해야 할 작업
-                              </CardTitle>
-                              <CardDescription>
-                                오늘 반드시 처리해야 할 긴급한 할 일입니다
-                              </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                              <ul className="space-y-2">
-                                {analysisData.urgentTasks.map((task, idx) => (
-                                  <li
-                                    key={idx}
-                                    className="flex items-start gap-2 text-sm"
-                                  >
-                                    <span className="text-orange-600 dark:text-orange-400 mt-0.5">
-                                      ⚠️
-                                    </span>
-                                    <span className="flex-1">{task}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </CardContent>
-                          </Card>
-                        )}
+                    {/* 인사이트 카드 */}
+                    {analysisData.insights.length > 0 && (
+                      <div className="space-y-3">
+                        <h3 className="font-semibold text-lg flex items-center gap-2">
+                          <Lightbulb className="size-5 text-ai-primary" />
+                          인사이트
+                        </h3>
+                        <div className="grid gap-3 md:grid-cols-2">
+                          {analysisData.insights.map((insight, idx) => {
+                            // 인사이트 타입에 따라 아이콘 결정
+                            let emoji = "💡";
+                            if (
+                              insight.includes("주의") ||
+                              insight.includes("연기") ||
+                              insight.includes("지연")
+                            ) {
+                              emoji = "⚠️";
+                            } else if (
+                              insight.includes("목표") ||
+                              insight.includes("계획") ||
+                              insight.includes("추천")
+                            ) {
+                              emoji = "🎯";
+                            }
 
-                        {/* 인사이트 카드 */}
-                        {analysisData.insights.length > 0 && (
-                          <div className="space-y-3">
-                            <h3 className="font-semibold text-lg flex items-center gap-2">
-                              <Lightbulb className="size-5 text-ai-primary" />
-                              인사이트
-                            </h3>
-                            <div className="grid gap-3 md:grid-cols-2">
-                              {analysisData.insights.map((insight, idx) => {
-                                // 인사이트 타입에 따라 아이콘 결정
-                                let emoji = "💡";
-                                if (
-                                  insight.includes("주의") ||
-                                  insight.includes("연기") ||
-                                  insight.includes("지연")
-                                ) {
-                                  emoji = "⚠️";
-                                } else if (
-                                  insight.includes("목표") ||
-                                  insight.includes("계획") ||
-                                  insight.includes("추천")
-                                ) {
-                                  emoji = "🎯";
-                                }
-
-                                return (
-                                  <Card key={idx} className="bg-card">
-                                    <CardContent className="pt-4">
-                                      <div className="flex items-start gap-3">
-                                        <span className="text-xl">{emoji}</span>
-                                        <p className="text-sm flex-1 leading-relaxed">
-                                          {insight}
-                                        </p>
-                                      </div>
-                                    </CardContent>
-                                  </Card>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* 추천 사항 */}
-                        {analysisData.recommendations.length > 0 && (
-                          <Card className="border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20">
-                            <CardHeader>
-                              <CardTitle className="text-lg flex items-center gap-2">
-                                <Target className="size-5 text-blue-600 dark:text-blue-400" />
-                                실행 가능한 추천
-                              </CardTitle>
-                              <CardDescription>
-                                지금 바로 적용할 수 있는 구체적인 팁입니다
-                              </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                              <ul className="space-y-3">
-                                {analysisData.recommendations.map(
-                                  (rec, idx) => (
-                                    <li
-                                      key={idx}
-                                      className="flex items-start gap-3 text-sm"
-                                    >
-                                      <span className="shrink-0 mt-0.5 text-blue-600 dark:text-blue-400 font-semibold">
-                                        {idx + 1}.
-                                      </span>
-                                      <span className="flex-1 leading-relaxed">
-                                        {rec}
-                                      </span>
-                                    </li>
-                                  )
-                                )}
-                              </ul>
-                            </CardContent>
-                          </Card>
-                        )}
+                            return (
+                              <Card key={idx} className="bg-card">
+                                <CardContent className="pt-4">
+                                  <div className="flex items-start gap-3">
+                                    <span className="text-xl">{emoji}</span>
+                                    <p className="text-sm flex-1 leading-relaxed">
+                                      {insight}
+                                    </p>
+                                  </div>
+                                </CardContent>
+                              </Card>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
-                </TabsContent>
-                <TabsContent value="week" className="space-y-4">
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                    <p className="text-sm text-muted-foreground">
-                      이번 주 등록된 할 일을 분석합니다.
-                    </p>
+
+                    {/* 추천 사항 */}
+                    {analysisData.recommendations.length > 0 && (
+                      <Card className="border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20">
+                        <CardHeader>
+                          <CardTitle className="text-lg flex items-center gap-2">
+                            <Target className="size-5 text-blue-600 dark:text-blue-400" />
+                            실행 가능한 추천
+                          </CardTitle>
+                          <CardDescription>
+                            지금 바로 적용할 수 있는 구체적인 팁입니다
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <ul className="space-y-3">
+                            {analysisData.recommendations.map((rec, idx) => (
+                              <li
+                                key={idx}
+                                className="flex items-start gap-3 text-sm"
+                              >
+                                <span className="shrink-0 mt-0.5 text-blue-600 dark:text-blue-400 font-semibold">
+                                  {idx + 1}.
+                                </span>
+                                <span className="flex-1 leading-relaxed">
+                                  {rec}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </CardContent>
+                      </Card>
+                    )}
+                  </div>
+                )}
+              </TabsContent>
+              <TabsContent value="week" className="space-y-4">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <p className="text-sm text-muted-foreground">
+                    이번 주 등록된 할 일을 분석합니다.
+                  </p>
+                  {isAuthenticated && (
                     <Button
                       onClick={() => handleAnalyze("week")}
                       disabled={isAnalyzing}
@@ -1020,192 +1088,194 @@ const TodoPage = () => {
                         </>
                       )}
                     </Button>
-                  </div>
-
-                  {/* 로딩 상태 */}
-                  {isAnalyzing && analysisPeriod === "week" && (
-                    <div className="flex flex-col items-center justify-center py-12 space-y-4">
-                      <Loader2 className="size-8 animate-spin text-ai-primary" />
-                      <p className="text-sm text-muted-foreground">
-                        주간 패턴을 분석하고 있습니다...
-                      </p>
-                    </div>
                   )}
+                </div>
 
-                  {/* 오류 상태 */}
-                  {analysisError && analysisPeriod === "week" && (
-                    <Card className="border-destructive/50 bg-destructive/10">
-                      <CardContent className="pt-6">
-                        <div className="flex flex-col items-center justify-center space-y-4">
-                          <AlertTriangle className="size-8 text-destructive" />
-                          <div className="text-center space-y-2">
-                            <p className="text-sm font-medium text-destructive">
-                              분석 중 오류가 발생했습니다
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {analysisError}
-                            </p>
-                          </div>
-                          <Button
-                            onClick={() => handleAnalyze("week")}
-                            variant="outline"
-                            size="sm"
-                            className="bg-white dark:bg-card"
-                          >
-                            재시도
-                          </Button>
+                {/* 로딩 상태 */}
+                {isAnalyzing && analysisPeriod === "week" && (
+                  <div className="flex flex-col items-center justify-center py-12 space-y-4">
+                    <Loader2 className="size-8 animate-spin text-ai-primary" />
+                    <p className="text-sm text-muted-foreground">
+                      주간 패턴을 분석하고 있습니다...
+                    </p>
+                  </div>
+                )}
+
+                {/* 오류 상태 */}
+                {analysisError && analysisPeriod === "week" && (
+                  <Card className="border-destructive/50 bg-destructive/10">
+                    <CardContent className="pt-6">
+                      <div className="flex flex-col items-center justify-center space-y-4">
+                        <AlertTriangle className="size-8 text-destructive" />
+                        <div className="text-center space-y-2">
+                          <p className="text-sm font-medium text-destructive">
+                            분석 중 오류가 발생했습니다
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {analysisError}
+                          </p>
                         </div>
+                        <Button
+                          onClick={() => handleAnalyze("week")}
+                          variant="outline"
+                          size="sm"
+                          className="bg-white dark:bg-card"
+                        >
+                          재시도
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* 분석 결과 */}
+                {((isAuthenticated &&
+                  analysisData &&
+                  analysisPeriod === "week" &&
+                  !isAnalyzing) ||
+                  (!isAuthenticated &&
+                    selectedTab === "week" &&
+                    analysisData &&
+                    analysisPeriod === "week")) && (
+                  <div className="space-y-6">
+                    {/* 주간 완료율 카드 */}
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="text-lg flex items-center gap-2">
+                          <BarChart3 className="size-5 text-ai-primary" />
+                          이번 주 완료율
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-4xl font-bold text-ai-primary">
+                            {completionRate.toFixed(1)}
+                          </span>
+                          <span className="text-lg text-muted-foreground">
+                            %
+                          </span>
+                        </div>
+                        <Progress value={completionRate} className="h-3" />
+                        <p className="text-sm text-muted-foreground">
+                          {analysisData.summary}
+                        </p>
                       </CardContent>
                     </Card>
-                  )}
 
-                  {/* 분석 결과 */}
-                  {analysisData &&
-                    analysisPeriod === "week" &&
-                    !isAnalyzing && (
-                      <div className="space-y-6">
-                        {/* 주간 완료율 카드 */}
-                        <Card>
-                          <CardHeader>
-                            <CardTitle className="text-lg flex items-center gap-2">
-                              <BarChart3 className="size-5 text-ai-primary" />
-                              이번 주 완료율
-                            </CardTitle>
-                          </CardHeader>
-                          <CardContent className="space-y-4">
-                            <div className="flex items-baseline gap-2">
-                              <span className="text-4xl font-bold text-ai-primary">
-                                {completionRate.toFixed(1)}
-                              </span>
-                              <span className="text-lg text-muted-foreground">
-                                %
-                              </span>
-                            </div>
-                            <Progress value={completionRate} className="h-3" />
-                            <p className="text-sm text-muted-foreground">
-                              {analysisData.summary}
-                            </p>
-                          </CardContent>
-                        </Card>
+                    {/* 긴급한 할 일 */}
+                    {analysisData.urgentTasks.length > 0 && (
+                      <Card className="border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/20">
+                        <CardHeader>
+                          <CardTitle className="text-lg flex items-center gap-2">
+                            <AlertTriangle className="size-5 text-orange-600 dark:text-orange-400" />
+                            이번 주 긴급한 할 일
+                          </CardTitle>
+                          <CardDescription>
+                            높은 우선순위로 처리해야 할 작업들입니다
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <ul className="space-y-2">
+                            {analysisData.urgentTasks.map((task, idx) => (
+                              <li
+                                key={idx}
+                                className="flex items-start gap-2 text-sm"
+                              >
+                                <span className="text-orange-600 dark:text-orange-400 mt-0.5">
+                                  ⚠️
+                                </span>
+                                <span className="flex-1">{task}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </CardContent>
+                      </Card>
+                    )}
 
-                        {/* 긴급한 할 일 */}
-                        {analysisData.urgentTasks.length > 0 && (
-                          <Card className="border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/20">
-                            <CardHeader>
-                              <CardTitle className="text-lg flex items-center gap-2">
-                                <AlertTriangle className="size-5 text-orange-600 dark:text-orange-400" />
-                                이번 주 긴급한 할 일
-                              </CardTitle>
-                              <CardDescription>
-                                높은 우선순위로 처리해야 할 작업들입니다
-                              </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                              <ul className="space-y-2">
-                                {analysisData.urgentTasks.map((task, idx) => (
-                                  <li
-                                    key={idx}
-                                    className="flex items-start gap-2 text-sm"
-                                  >
-                                    <span className="text-orange-600 dark:text-orange-400 mt-0.5">
-                                      ⚠️
-                                    </span>
-                                    <span className="flex-1">{task}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </CardContent>
-                          </Card>
-                        )}
+                    {/* 인사이트 카드 */}
+                    {analysisData.insights.length > 0 && (
+                      <div className="space-y-3">
+                        <h3 className="font-semibold text-lg flex items-center gap-2">
+                          <Lightbulb className="size-5 text-ai-primary" />
+                          주간 인사이트
+                        </h3>
+                        <div className="grid gap-3 md:grid-cols-2">
+                          {analysisData.insights.map((insight, idx) => {
+                            // 인사이트 타입에 따라 이모지 결정
+                            let emoji = "💡";
+                            if (
+                              insight.includes("주의") ||
+                              insight.includes("연기") ||
+                              insight.includes("지연")
+                            ) {
+                              emoji = "⚠️";
+                            } else if (
+                              insight.includes("목표") ||
+                              insight.includes("계획") ||
+                              insight.includes("추천")
+                            ) {
+                              emoji = "🎯";
+                            } else if (
+                              insight.includes("생산") ||
+                              insight.includes("완료") ||
+                              insight.includes("패턴")
+                            ) {
+                              emoji = "📊";
+                            }
 
-                        {/* 인사이트 카드 */}
-                        {analysisData.insights.length > 0 && (
-                          <div className="space-y-3">
-                            <h3 className="font-semibold text-lg flex items-center gap-2">
-                              <Lightbulb className="size-5 text-ai-primary" />
-                              주간 인사이트
-                            </h3>
-                            <div className="grid gap-3 md:grid-cols-2">
-                              {analysisData.insights.map((insight, idx) => {
-                                // 인사이트 타입에 따라 이모지 결정
-                                let emoji = "💡";
-                                if (
-                                  insight.includes("주의") ||
-                                  insight.includes("연기") ||
-                                  insight.includes("지연")
-                                ) {
-                                  emoji = "⚠️";
-                                } else if (
-                                  insight.includes("목표") ||
-                                  insight.includes("계획") ||
-                                  insight.includes("추천")
-                                ) {
-                                  emoji = "🎯";
-                                } else if (
-                                  insight.includes("생산") ||
-                                  insight.includes("완료") ||
-                                  insight.includes("패턴")
-                                ) {
-                                  emoji = "📊";
-                                }
-
-                                return (
-                                  <Card key={idx} className="bg-card">
-                                    <CardContent className="pt-4">
-                                      <div className="flex items-start gap-3">
-                                        <span className="text-xl">{emoji}</span>
-                                        <p className="text-sm flex-1 leading-relaxed">
-                                          {insight}
-                                        </p>
-                                      </div>
-                                    </CardContent>
-                                  </Card>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* 다음 주 계획 제안 */}
-                        {analysisData.recommendations.length > 0 && (
-                          <Card className="border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20">
-                            <CardHeader>
-                              <CardTitle className="text-lg flex items-center gap-2">
-                                <Calendar className="size-5 text-blue-600 dark:text-blue-400" />
-                                다음 주 계획 제안
-                              </CardTitle>
-                              <CardDescription>
-                                이번 주 패턴을 바탕으로 한 실행 가능한
-                                추천입니다
-                              </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                              <ul className="space-y-3">
-                                {analysisData.recommendations.map(
-                                  (rec, idx) => (
-                                    <li
-                                      key={idx}
-                                      className="flex items-start gap-3 text-sm"
-                                    >
-                                      <span className="shrink-0 mt-0.5 text-blue-600 dark:text-blue-400 font-semibold">
-                                        {idx + 1}.
-                                      </span>
-                                      <span className="flex-1 leading-relaxed">
-                                        {rec}
-                                      </span>
-                                    </li>
-                                  )
-                                )}
-                              </ul>
-                            </CardContent>
-                          </Card>
-                        )}
+                            return (
+                              <Card key={idx} className="bg-card">
+                                <CardContent className="pt-4">
+                                  <div className="flex items-start gap-3">
+                                    <span className="text-xl">{emoji}</span>
+                                    <p className="text-sm flex-1 leading-relaxed">
+                                      {insight}
+                                    </p>
+                                  </div>
+                                </CardContent>
+                              </Card>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
-                </TabsContent>
-              </Tabs>
-            </Card>
-          )}
+
+                    {/* 다음 주 계획 제안 */}
+                    {analysisData.recommendations.length > 0 && (
+                      <Card className="border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20">
+                        <CardHeader>
+                          <CardTitle className="text-lg flex items-center gap-2">
+                            <Calendar className="size-5 text-blue-600 dark:text-blue-400" />
+                            다음 주 계획 제안
+                          </CardTitle>
+                          <CardDescription>
+                            이번 주 패턴을 바탕으로 한 실행 가능한 추천입니다
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <ul className="space-y-3">
+                            {analysisData.recommendations.map((rec, idx) => (
+                              <li
+                                key={idx}
+                                className="flex items-start gap-3 text-sm"
+                              >
+                                <span className="shrink-0 mt-0.5 text-blue-600 dark:text-blue-400 font-semibold">
+                                  {idx + 1}.
+                                </span>
+                                <span className="flex-1 leading-relaxed">
+                                  {rec}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </CardContent>
+                      </Card>
+                    )}
+                  </div>
+                )}
+              </TabsContent>
+            </Tabs>
+          </Card>
 
           {/* 할 일 목록 */}
           <div>
